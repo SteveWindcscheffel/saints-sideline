@@ -310,7 +310,15 @@ button:disabled { cursor: default; }
 .mini button { width: 56px; height: 56px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); display: grid; place-items: center; }
 .mini button:disabled { opacity: 0.4; }
 .mini b { min-width: 64px; text-align: center; font: 800 24px var(--display); }
-.bcount { flex: none; min-width: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.subs-toggle { width: 108px; padding: 0 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 17px; line-height: 1; }
+.subs-toggle[aria-pressed="true"] { background: var(--strong); border-color: var(--strong); color: var(--on-strong); }
+.played { flex: none; min-width: 44px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.pl-n { font: 700 20px/1 var(--display); font-variant-numeric: tabular-nums; }
+.pl-l { font: 700 11px var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.card.on-bench .pl-n { color: var(--muted); }
+.card.st-off .pl-l { color: var(--off-text); }
+.card.st-on .pl-l { color: var(--on-text); }
+.bcount { flex: none; min-width: 56px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .bc-n { display: flex; align-items: center; gap: 4px; font: 800 40px/1 var(--display); font-variant-numeric: tabular-nums; }
 .bc-l { font: 700 12px var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .card.st-off .bc-l { color: var(--off-text); }
@@ -345,6 +353,7 @@ button:disabled { cursor: default; }
   /* ---------- icons ---------- */
   var P = {
     back: '<path d="M15 5l-7 7 7 7"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     more: '<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="3.5"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     minus: '<path d="M5 12h14"/>',
@@ -459,7 +468,7 @@ button:disabled { cursor: default; }
       if (was && !will) { p.tot += gm - p.onAt; p.onAt = null; p.offAt = gm; p.benchN = (p.benchN || 0) + 1; }
       if (!was && will) { p.onAt = gm; }
     });
-    g.on = lineup.slice(); g.period += 1; g.phase = 'live'; g.el = 0; g.runAt = now();
+    g.showRec = null; g.on = lineup.slice(); g.period += 1; g.phase = 'live'; g.el = 0; g.runAt = now();
     V.screen = null; V.tab = 'court'; V.dueKey = null; clearSel();
   }
   function doSubs(offs, ons) {
@@ -474,11 +483,12 @@ button:disabled { cursor: default; }
     });
     var names = function (ids) { return ids.map(function (id) { return '#' + num(id) + ' ' + first(id); }).join(', '); };
     g.lastSubAt = gm;
+    g.showRec = null; // back to the normal one-minute flow after every sub
     if (w) { g.winDone = g.winDone || {}; g.winDone[w.key] = true; }
     g.rec = null;
     if (V.foulAfter && offs.indexOf(V.foulAfter) !== -1) g.p[V.foulAfter].fouled = true;
     V.sheet = null; clearSel(); V.tab = 'court';
-    V.toast = { kind: 'sub', title: names(ons) + ' on · ' + names(offs) + ' off', snap: snap, until: now() + UNDO_MS };
+    V.toast = null; // no undo pop-up after a sub
   }
   function doSub(offId, onId) { doSubs([offId], [onId]); }
   function undoSub() {
@@ -671,7 +681,8 @@ button:disabled { cursor: default; }
   function holdLeft(g) { return g.lastSubAt == null ? 0 : Math.max(0, HOLD_MS - (gms(g) - g.lastSubAt)); }
   function recInfo(g) {
     if (!g.even) return null;
-    if (holdLeft(g) > 0) return null;
+    if (g.showRec === false) return null;                  // coach hid them with Show subs
+    if (g.showRec !== true && holdLeft(g) > 0) return null; // the minute after a sub, unless Show subs is on
     var R = computeRec(g, { key: 'live', at: null });
     if (!R.off.length || !R.on.length) return null;
     return { key: R.off.join(',') + '>' + R.on.join(','), off: R.off, on: R.on };
@@ -680,9 +691,11 @@ button:disabled { cursor: default; }
   function card(g, id, R, side) {
     var p = pl(id), pp = g.p[id], bn = pp.benchN || 0;
     var count = '<span class="bcount" aria-label="Benched ' + bn + ' time' + (bn === 1 ? '' : 's') + '"><span class="bc-n">' + ic('bench', 24, 2.4) + bn + '</span><span class="bc-l">benched</span></span>';
+    // running total of court time: only grows while they're on court
+    var played = '<span class="played"><span class="pl-n" data-total="' + id + '">' + fmt(total(g, id)) + '</span><span class="pl-l">played</span></span>';
     if (side === 'bench' && pp.fouled) {
       return '<div class="card on-bench fouled"><span class="badge bench">' + p.num + '</span>' +
-        '<span class="who"><span class="name">' + esc(p.name) + '</span><span class="chip out">' + ic('close', 16, 3) + 'FOULED OUT</span></span>' + count + '</div>';
+        '<span class="who"><span class="name">' + esc(p.name) + '</span><span class="chip out">' + ic('close', 16, 3) + 'FOULED OUT</span></span>' + played + count + '</div>';
     }
     var st;
     if (side === 'court') st = R && R.off.indexOf(id) !== -1 ? 'off' : 'court';
@@ -695,7 +708,7 @@ button:disabled { cursor: default; }
     var label = '#' + p.num + ' ' + p.name + ', ' + chipTxt.toLowerCase() + ', benched ' + bn + ' times. Tap to mark coming ' + (side === 'court' ? 'off' : 'on');
     return '<button type="button" class="' + cls + '" aria-pressed="' + picked + '" data-act="' + (side === 'court' ? 'selOff' : 'selOn') + '" data-id="' + id + '" aria-label="' + esc(label) + '">' +
       '<span class="badge ' + st + '">' + p.num + (picked ? '<span class="tick">' + ic('check', 16, 3.4) + '</span>' : '') + '</span>' +
-      '<span class="who"><span class="name">' + esc(p.name) + '</span>' + chip(chipKind, chipLabel) + '</span>' + count + '</button>';
+      '<span class="who"><span class="name">' + esc(p.name) + '</span>' + chip(chipKind, chipLabel) + '</span>' + played + count + '</button>';
   }
 
   function scLive() {
@@ -733,7 +746,8 @@ button:disabled { cursor: default; }
     var nOff = V.sel.off.length, nOn = V.sel.on.length, stg = V.stage;
     var names = function (ids) { return ids.map(function (id) { return '#' + num(id) + (ids.length > 2 ? '' : ' ' + esc(first(id))); }).join(', '); };
     var cancel = '<button type="button" class="btn-side" data-act="clearSel">Cancel</button>';
-    var left = chips, main, prompt = '';
+    // Show subs toggle: lit whenever suggestions are showing; tap to show them early or hide them
+    var left = g.even ? '<button type="button" class="btn-side subs-toggle" data-act="recToggle" aria-pressed="' + (!!R) + '">' + ic('eye', 22, 2.5) + 'Show subs</button>' : '', main, prompt = '';
     if (stg) {
       var want = stg === 'pickOn' ? nOff : nOn, have = stg === 'pickOn' ? nOn : nOff, ready = want > 0 && want === have;
       left = cancel;
@@ -1067,6 +1081,8 @@ button:disabled { cursor: default; }
         if (V.sheet.off.length && V.sheet.off.length === V.sheet.on.length) doSubs(V.sheet.off.slice(), V.sheet.on.slice());
         break;
       case 'undo': undoSub(); break;
+      // show early; hiding inside the minute goes back to the normal flow, hiding after it stays hidden until the next sub
+      case 'recToggle': g.showRec = V.lastRec ? (holdLeft(g) > 0 ? null : false) : true; break;
       case 'closeSheet': V.sheet = null; break;
       case 'more': V.sheet = { type: 'more' }; break;
       case 'endAsk': V.sheet = { type: 'endP' }; break;
